@@ -51,6 +51,8 @@ func (r *Request) ParseInput() error {
 
 	if len(body) > 0 {
 		in.applyTransforms(body, len(in.numberText) > 0)
+	} else if body == nil {
+		body = map[string]any{}
 	}
 	in.data = body
 
