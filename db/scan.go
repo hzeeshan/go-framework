@@ -459,7 +459,10 @@ func resolvePlanInto(plan *scanPlan, t reflect.Type, dialect Dialect, columns []
 
 	if from.everyColumn {
 		var missing []string
-		for i, f := range meta.fields {
+		for _, f := range meta.fields {
+			// Fields that share a column, such as one that shadows an
+			// embedded field, are present when that column was read.
+			i := meta.byColumn[f.Column]
 			present := false
 			if seenSlice != nil {
 				present = seenSlice[i]

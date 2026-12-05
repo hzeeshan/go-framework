@@ -189,6 +189,18 @@ func TestRowsScanIntoStructsBySnakeCaseColumns(t *testing.T) {
 		if len(embedded) != 3 || embedded[1].ID != posts[1].ID || embedded[1].Title != "Popular" || embedded[1].Counts == nil || embedded[1].Votes != 99 {
 			t.Errorf("scanned %+v, want the embedded structs' columns", embedded)
 		}
+
+		type Shadowed struct {
+			post
+			Title string
+		}
+		shadowed, err := db.Table("dbtest_posts").On(conn).OrderBy("id").Get[Shadowed](t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(shadowed) != 3 || shadowed[1].ID != posts[1].ID || shadowed[1].Title != "Popular" {
+			t.Errorf("scanned %+v, want the title in the field that shadows the embedded one", shadowed)
+		}
 	})
 }
 
