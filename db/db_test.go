@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -214,6 +215,78 @@ func TestRowsScanIntoStructsBySnakeCaseColumns(t *testing.T) {
 			t.Errorf("scanned %+v, want the title in the field that shadows the embedded one", first)
 		}
 	})
+}
+
+func TestFieldsShadowEmbeddedColumnsByEmbeddingDepth(t *testing.T) {
+	type Money struct {
+		Amount int64
+	}
+	type Base struct {
+		PriceAmount int64
+	}
+	type EmbedAfterBase struct {
+		Base
+		Price Money `db:",embed"`
+	}
+	type EmbedBeforeBase struct {
+		Price Money `db:",embed"`
+		Base
+	}
+	type EmbeddedMoney struct {
+		Price Money `db:",embed"`
+	}
+	type DirectOverEmbeddedMoney struct {
+		EmbeddedMoney
+		PriceAmount int64
+	}
+	type Deep struct {
+		Title string
+	}
+	type Mid struct {
+		Deep
+	}
+	type Shallow struct {
+		Title string
+	}
+	type ShallowerEmbedWins struct {
+		Mid
+		Shallow
+	}
+
+	cases := []struct {
+		name string
+		typ  reflect.Type
+		want []db.Field
+	}{
+		{
+			name: "direct db:,embed shadows anonymous embedded field declared first",
+			typ:  reflect.TypeFor[EmbedAfterBase](),
+			want: []db.Field{{Column: "price_amount", Index: []int{1, 0}}},
+		},
+		{
+			name: "direct db:,embed declared first beats anonymous embedded field",
+			typ:  reflect.TypeFor[EmbedBeforeBase](),
+			want: []db.Field{{Column: "price_amount", Index: []int{0, 0}}},
+		},
+		{
+			name: "direct field shadows db:,embed inside anonymous embedded struct",
+			typ:  reflect.TypeFor[DirectOverEmbeddedMoney](),
+			want: []db.Field{{Column: "price_amount", Index: []int{1}}},
+		},
+		{
+			name: "shallower anonymous embed shadows deeper anonymous embed",
+			typ:  reflect.TypeFor[ShallowerEmbedWins](),
+			want: []db.Field{{Column: "title", Index: []int{1, 0}}},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.want, db.Fields(tc.typ)); diff != "" {
+				t.Errorf("db.Fields(%s) mismatch (-want +got):\n%s", tc.typ.Name(), diff)
+			}
+		})
+	}
 }
 
 func TestAFieldWithoutAColumnFailsAQueryThatReadsEveryColumn(t *testing.T) {
