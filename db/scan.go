@@ -26,7 +26,8 @@ type Field struct {
 // to published_at) unless a db struct tag specifies another name such as
 // `db:"email_address"`. Fields tagged `db:"-"` and fields with a model tag are
 // skipped. Anonymous embedded structs and pointers to structs contribute their
-// fields, matching encoding/json behavior.
+// fields, and a field shadows embedded fields with the same column, matching
+// encoding/json behavior.
 //
 // A struct field tagged `db:",embed"` flattens its fields into prefixed columns
 // using the outer column name followed by an underscore. For example, a Total
@@ -90,7 +91,20 @@ func fieldsOf(t reflect.Type) []Field {
 		out = append(out, Field{Column: column, Index: []int{i}})
 	}
 
-	return out
+	kept := out[:0]
+	at := make(map[string]int, len(out))
+	for _, f := range out {
+		if i, ok := at[f.Column]; ok {
+			if len(f.Index) < len(kept[i].Index) {
+				kept[i] = f
+			}
+			continue
+		}
+		at[f.Column] = len(kept)
+		kept = append(kept, f)
+	}
+
+	return kept
 }
 
 // ColumnName converts a Go struct field name to its snake-case database column
@@ -459,10 +473,7 @@ func resolvePlanInto(plan *scanPlan, t reflect.Type, dialect Dialect, columns []
 
 	if from.everyColumn {
 		var missing []string
-		for _, f := range meta.fields {
-			// Fields that share a column, such as one that shadows an
-			// embedded field, are present when that column was read.
-			i := meta.byColumn[f.Column]
+		for i, f := range meta.fields {
 			present := false
 			if seenSlice != nil {
 				present = seenSlice[i]
